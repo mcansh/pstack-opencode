@@ -76,8 +76,9 @@ def github_api(path):
 def local_recovery():
     return (
         'A rerun of Sync upstream pstack prepares a new candidate and does not load this stage. '
-        'To keep edits, download the upstream-sync-diagnostics artifact into a source checkout, '
-        'fix the staged files, clear resolved entries from plan.json conflicts, then run '
+        'To keep edits, download the upstream-sync-diagnostics artifact and extract it into .pstack/ in a source checkout. '
+        'python3 scripts/sync-upstream.py apply --reviewed restores file modes from .pstack/upstream-sync/modes.json. '
+        'Fix the staged files, clear resolved entries from plan.json conflicts, then run '
         'python3 scripts/check-plugin.py --root .pstack/upstream-sync/tree and '
         'python3 scripts/sync-upstream.py apply --reviewed.'
     )
@@ -211,6 +212,30 @@ def write_tree(root, tree):
         target.chmod(mode)
 
 
+def record_modes(stage):
+    tree_root = stage / 'tree'
+    if not tree_root.is_dir():
+        return
+    payload = {name: format(mode, 'o') for name, (_, mode) in files(tree_root).items()}
+    (stage / 'modes.json').write_text(json.dumps(payload, indent=2) + '\n')
+
+
+def restore_modes(stage):
+    path = stage / 'modes.json'
+    if not path.is_file():
+        return
+    recorded = json.loads(path.read_text())
+    for name, mode_text in recorded.items():
+        safe_path(name)
+        target = stage / 'tree' / name
+        if not target.is_file():
+            continue
+        mode = int(str(mode_text), 8)
+        if mode != stat.S_IMODE(mode):
+            raise ValueError(f'Invalid recorded mode: {name}')
+        target.chmod(mode)
+
+
 def merge(old, local, incoming):
     if local == old or local == incoming:
         return incoming, None
@@ -306,6 +331,7 @@ def prepare(root, stage, source, ref):
                        {child: entry for child, entry in tree.items()
                         if child == name or child.startswith(name + '/')})
     (stage / 'plan.json').write_text(json.dumps(plan, indent=2) + '\n')
+    record_modes(stage)
     print(f'Staged {len(changes)} upstream changes with {len(conflicts)} conflicts at {stage}')
     if changes:
         print('Review candidate, resolve conflicts, clear plan.json conflicts, then apply --reviewed.')
@@ -328,6 +354,7 @@ def apply(root, stage, reviewed):
         safe_path(name)
     if plan['conflicts']:
         raise ValueError(conflict_message(plan['conflicts']))
+    restore_modes(stage)
     current = files(root)
     if snapshot(current) != plan['initial']:
         raise ValueError('Local files changed since preparation; prepare a fresh stage')
@@ -421,7 +448,7 @@ def apply(root, stage, reviewed):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', nargs='?', choices=('prepare', 'apply'), default='prepare')
+    parser.add_argument('action', nargs='?', choices=('prepare', 'apply', 'record-modes'), default='prepare')
     parser.add_argument('--ref', default='main')
     parser.add_argument('--source', type=Path, help='Local cursor/plugins git checkout for offline use')
     parser.add_argument('--stage', type=Path, default=Path('.pstack/upstream-sync'))
@@ -431,6 +458,8 @@ def main():
     try:
         if args.action == 'prepare':
             prepare(ROOT, stage, args.source, args.ref)
+        elif args.action == 'record-modes':
+            record_modes(stage)
         else:
             apply(ROOT, stage, args.reviewed)
     except (ValueError, OSError, subprocess.CalledProcessError, KeyError, tarfile.TarError) as error:

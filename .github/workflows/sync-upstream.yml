@@ -103,6 +103,9 @@ jobs:
           path: .pstack/publication/upstream.patch
           include-hidden-files: true
           if-no-files-found: error
+      - name: Record candidate modes
+        if: failure()
+        run: python3 scripts/sync-upstream.py record-modes
       - name: Upload failure diagnostics
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -110,6 +113,7 @@ jobs:
           name: upstream-sync-diagnostics
           path: |
             .pstack/upstream-sync/plan.json
+            .pstack/upstream-sync/modes.json
             .pstack/upstream-sync/conflicts/
             .pstack/upstream-sync/tree/
             !.pstack/upstream-sync/tree/**/node_modules/**
@@ -123,7 +127,7 @@ jobs:
           echo "## Sync did not publish" >> "$GITHUB_STEP_SUMMARY"
           echo "The publish job did not run. The default branch stays at the last successful update." >> "$GITHUB_STEP_SUMMARY"
           echo "If prepare failed with HTTP 429 or 500, rerun Sync upstream pstack after GitHub accepts the archive request. The working tree was not changed." >> "$GITHUB_STEP_SUMMARY"
-          echo "If apply reported unresolved conflicts or a failed plugin check, the candidate was rejected. A rerun of Sync upstream pstack prepares a new candidate and does not load the upstream-sync-diagnostics artifact. To keep edits to this candidate, download that artifact into a source checkout and run the local reviewed apply steps in the README. Do not publish that candidate." >> "$GITHUB_STEP_SUMMARY"
+          echo "If apply reported unresolved conflicts or a failed plugin check, the candidate was rejected. A rerun of Sync upstream pstack prepares a new candidate and does not load the upstream-sync-diagnostics artifact. To keep edits to this candidate, download that artifact and extract it into .pstack/ in a source checkout. python3 scripts/sync-upstream.py apply --reviewed restores file modes from .pstack/upstream-sync/modes.json. Then run the local reviewed apply steps in the README. Do not publish that candidate." >> "$GITHUB_STEP_SUMMARY"
 
   publish:
     needs: adapt

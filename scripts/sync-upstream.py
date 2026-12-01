@@ -73,13 +73,23 @@ def github_api(path):
             raise ValueError(f'GitHub API {path} failed ({error.reason})') from error
 
 
+def local_recovery():
+    return (
+        'A rerun of Sync upstream pstack prepares a new candidate and does not load this stage. '
+        'To keep edits, download the upstream-sync-diagnostics artifact into a source checkout, '
+        'fix the staged files, clear resolved entries from plan.json conflicts, then run '
+        'python3 scripts/check-plugin.py --root .pstack/upstream-sync/tree and '
+        'python3 scripts/sync-upstream.py apply --reviewed.'
+    )
+
+
 def conflict_message(conflicts):
     paths = ', '.join(str(item.get('path', 'unknown')) for item in conflicts) or 'unknown'
     return (
         f'Unresolved upstream conflicts: {paths}. '
         'The candidate was rejected and the working tree was not changed. '
-        'Edit the staged files, remove the resolved entries from plan.json conflicts, and rerun Sync upstream pstack. '
-        'Do not publish this candidate.'
+        'Do not publish this candidate. '
+        + local_recovery()
     )
 
 
@@ -340,8 +350,8 @@ def apply(root, stage, reviewed):
         detail = (error.stderr or error.stdout or '').strip()
         raise ValueError(
             'Candidate failed plugin checks and was not applied. '
-            'The working tree was not changed. Fix the candidate and rerun Sync upstream pstack. '
-            'Do not publish this candidate. ' + detail
+            'The working tree was not changed. Do not publish this candidate. '
+            + local_recovery() + ' ' + detail
         ) from error
     if snapshot(files(root)) != plan['initial']:
         raise ValueError('Local files changed during validation')

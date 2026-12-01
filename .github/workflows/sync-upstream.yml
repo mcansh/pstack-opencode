@@ -123,7 +123,7 @@ jobs:
           echo "## Sync did not publish" >> "$GITHUB_STEP_SUMMARY"
           echo "The publish job did not run. The default branch stays at the last successful update." >> "$GITHUB_STEP_SUMMARY"
           echo "If prepare failed with HTTP 429 or 500, rerun Sync upstream pstack after GitHub accepts the archive request. The working tree was not changed." >> "$GITHUB_STEP_SUMMARY"
-          echo "If apply reported unresolved conflicts or a failed plugin check, the candidate was rejected. Use the upstream-sync-diagnostics artifact, fix the candidate, and rerun. Do not publish that candidate." >> "$GITHUB_STEP_SUMMARY"
+          echo "If apply reported unresolved conflicts or a failed plugin check, the candidate was rejected. A rerun of Sync upstream pstack prepares a new candidate and does not load the upstream-sync-diagnostics artifact. To keep edits to this candidate, download that artifact into a source checkout and run the local reviewed apply steps in the README. Do not publish that candidate." >> "$GITHUB_STEP_SUMMARY"
 
   publish:
     needs: adapt

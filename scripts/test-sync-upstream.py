@@ -95,15 +95,29 @@ class SyncTests(unittest.TestCase):
         sync.apply(self.root, self.stage, True)
         self.assertEqual(before, sync.snapshot(sync.files(self.root)))
 
-    def test_apply_restores_modes_stripped_from_the_stage(self):
+    def test_apply_keeps_a_mode_changed_after_prepare(self):
         self.put('assets/run.sh', '#!/bin/sh\nexit 0\n')
-        (self.source / 'pstack/assets/run.sh').chmod(0o755)
+        (self.source / 'pstack/assets/run.sh').chmod(0o644)
         self.commit()
         self.prepare()
-        staged = self.stage / 'tree/assets/run.sh'
-        staged.chmod(0o644)
+        (self.stage / 'tree/assets/run.sh').chmod(0o755)
         sync.apply(self.root, self.stage, True)
         self.assertEqual(0o755, (self.root / 'assets/run.sh').stat().st_mode & 0o777)
+
+    def test_restore_then_one_mode_edit_keeps_the_other_script(self):
+        self.put('assets/run.sh', '#!/bin/sh\nexit 0\n')
+        self.put('assets/other.sh', '#!/bin/sh\nexit 1\n')
+        (self.source / 'pstack/assets/run.sh').chmod(0o755)
+        (self.source / 'pstack/assets/other.sh').chmod(0o755)
+        self.commit()
+        self.prepare()
+        for name in ('assets/run.sh', 'assets/other.sh'):
+            (self.stage / 'tree' / name).chmod(0o644)
+        sync.restore_modes(self.stage)
+        (self.stage / 'tree/assets/run.sh').chmod(0o700)
+        sync.apply(self.root, self.stage, True)
+        self.assertEqual(0o700, (self.root / 'assets/run.sh').stat().st_mode & 0o777)
+        self.assertEqual(0o755, (self.root / 'assets/other.sh').stat().st_mode & 0o777)
 
     def test_no_content_changes_preserve_candidate_and_working_files(self):
         before = sync.snapshot(sync.files(self.root))
@@ -140,6 +154,7 @@ class SyncTests(unittest.TestCase):
             sync.apply(self.root, self.stage, True)
         self.assertIn('apply --reviewed', str(caught.exception))
         self.assertIn('does not load this stage', str(caught.exception))
+        self.assertIn('restore-modes', str(caught.exception))
         plan['conflicts'] = []
         (self.stage / 'plan.json').write_text(json.dumps(plan))
         with self.assertRaisesRegex(ValueError, 'conflict markers'):
@@ -189,6 +204,7 @@ class SyncTests(unittest.TestCase):
             sync.apply(self.root, self.stage, True)
         self.assertIn('apply --reviewed', str(caught.exception))
         self.assertIn('does not load this stage', str(caught.exception))
+        self.assertIn('restore-modes', str(caught.exception))
         self.assertEqual(before, sync.snapshot(sync.files(self.root)))
 
     def test_file_directory_conflict_keeps_local_and_upstream_artifacts(self):

@@ -183,6 +183,7 @@ class SyncReviewPolicyTests(unittest.TestCase):
         self.assertIn('No mapped upstream files changed', workflow_text)
         self.assertIn('does not load the upstream-sync-diagnostics artifact', workflow_text)
         self.assertIn('python3 scripts/sync-upstream.py record-modes', workflow_text)
+        self.assertIn('python3 scripts/sync-upstream.py restore-modes', workflow_text)
         self.assertIn('.pstack/upstream-sync/modes.json', workflow_text)
         self.assertIn('SYNC_GITHUB_TOKEN', workflow_text)
         self.assertIn('approval-required', workflow_text)

@@ -77,10 +77,12 @@ def local_recovery():
     return (
         'A rerun of Sync upstream pstack prepares a new candidate and does not load this stage. '
         'To keep edits, download the upstream-sync-diagnostics artifact and extract it into .pstack/ in a source checkout. '
-        'python3 scripts/sync-upstream.py apply --reviewed restores file modes from .pstack/upstream-sync/modes.json. '
+        'Run python3 scripts/sync-upstream.py restore-modes before editing that stage. '
+        'That restores file modes from .pstack/upstream-sync/modes.json. '
         'Fix the staged files, clear resolved entries from plan.json conflicts, then run '
         'python3 scripts/check-plugin.py --root .pstack/upstream-sync/tree and '
-        'python3 scripts/sync-upstream.py apply --reviewed.'
+        'python3 scripts/sync-upstream.py apply --reviewed. '
+        'apply reads the modes on the restored tree.'
     )
 
 
@@ -354,7 +356,6 @@ def apply(root, stage, reviewed):
         safe_path(name)
     if plan['conflicts']:
         raise ValueError(conflict_message(plan['conflicts']))
-    restore_modes(stage)
     current = files(root)
     if snapshot(current) != plan['initial']:
         raise ValueError('Local files changed since preparation; prepare a fresh stage')
@@ -448,7 +449,7 @@ def apply(root, stage, reviewed):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', nargs='?', choices=('prepare', 'apply', 'record-modes'), default='prepare')
+    parser.add_argument('action', nargs='?', choices=('prepare', 'apply', 'record-modes', 'restore-modes'), default='prepare')
     parser.add_argument('--ref', default='main')
     parser.add_argument('--source', type=Path, help='Local cursor/plugins git checkout for offline use')
     parser.add_argument('--stage', type=Path, default=Path('.pstack/upstream-sync'))
@@ -460,6 +461,8 @@ def main():
             prepare(ROOT, stage, args.source, args.ref)
         elif args.action == 'record-modes':
             record_modes(stage)
+        elif args.action == 'restore-modes':
+            restore_modes(stage)
         else:
             apply(ROOT, stage, args.reviewed)
     except (ValueError, OSError, subprocess.CalledProcessError, KeyError, tarfile.TarError) as error:

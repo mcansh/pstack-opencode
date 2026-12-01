@@ -78,7 +78,7 @@ class SyncActionTests(unittest.TestCase):
     def test_conflicts_markers_and_symlinks_are_rejected(self):
         self.plan['conflicts'] = [{'path': 'skills/example/SKILL.md'}]
         self.save_plan()
-        with self.assertRaisesRegex(ValueError, 'Unresolved upstream conflicts'):
+        with self.assertRaisesRegex(ValueError, r'Unresolved upstream conflicts: skills/example/SKILL.md[\s\S]*working tree was not changed'):
             self.verify()
         self.plan['conflicts'] = []
         self.save_plan()
@@ -175,6 +175,12 @@ class SyncReviewPolicyTests(unittest.TestCase):
         self.assertRegex(check, r'(?m)^  workflow_dispatch:\s*$')
         self.assertIn('gh workflow run check.yml --ref automation/sync-upstream', workflow_text)
         self.assertIn('actions: write', workflow_text)
+        self.assertIn('\n          push: restricted\n', workflow_text)
+        self.assertNotIn('push: disabled', workflow_text)
+        self.assertIn('## Sync did not publish', workflow_text)
+        self.assertIn('No mapped upstream files changed', workflow_text)
+        self.assertIn('SYNC_GITHUB_TOKEN', workflow_text)
+        self.assertIn('approval-required', workflow_text)
 
 
 if __name__ == '__main__':

@@ -78,8 +78,10 @@ class SyncActionTests(unittest.TestCase):
     def test_conflicts_markers_and_symlinks_are_rejected(self):
         self.plan['conflicts'] = [{'path': 'skills/example/SKILL.md'}]
         self.save_plan()
-        with self.assertRaisesRegex(ValueError, r'Unresolved upstream conflicts: skills/example/SKILL.md[\s\S]*working tree was not changed'):
+        with self.assertRaisesRegex(ValueError, r'Unresolved upstream conflicts: skills/example/SKILL.md[\s\S]*working tree was not changed') as caught:
             self.verify()
+        self.assertIn('apply --reviewed', str(caught.exception))
+        self.assertIn('does not load this stage', str(caught.exception))
         self.plan['conflicts'] = []
         self.save_plan()
         path = self.stage / 'tree/skills/example/SKILL.md'
@@ -179,6 +181,7 @@ class SyncReviewPolicyTests(unittest.TestCase):
         self.assertNotIn('push: disabled', workflow_text)
         self.assertIn('## Sync did not publish', workflow_text)
         self.assertIn('No mapped upstream files changed', workflow_text)
+        self.assertIn('does not load the upstream-sync-diagnostics artifact', workflow_text)
         self.assertIn('SYNC_GITHUB_TOKEN', workflow_text)
         self.assertIn('approval-required', workflow_text)
 

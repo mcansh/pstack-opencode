@@ -126,8 +126,10 @@ class SyncTests(unittest.TestCase):
         self.assertIn('<<<<<<< opencode', (self.stage / 'tree' / path).read_text())
         with self.assertRaisesRegex(ValueError, '--reviewed'):
             sync.apply(self.root, self.stage, False)
-        with self.assertRaisesRegex(ValueError, 'working tree was not changed'):
+        with self.assertRaisesRegex(ValueError, 'working tree was not changed') as caught:
             sync.apply(self.root, self.stage, True)
+        self.assertIn('apply --reviewed', str(caught.exception))
+        self.assertIn('does not load this stage', str(caught.exception))
         plan['conflicts'] = []
         (self.stage / 'plan.json').write_text(json.dumps(plan))
         with self.assertRaisesRegex(ValueError, 'conflict markers'):
@@ -173,8 +175,10 @@ class SyncTests(unittest.TestCase):
         self.prepare()
         before = sync.snapshot(sync.files(self.root))
         (self.stage / 'tree/invalid').write_text('invalid')
-        with self.assertRaisesRegex(ValueError, 'was not applied'):
+        with self.assertRaisesRegex(ValueError, 'was not applied') as caught:
             sync.apply(self.root, self.stage, True)
+        self.assertIn('apply --reviewed', str(caught.exception))
+        self.assertIn('does not load this stage', str(caught.exception))
         self.assertEqual(before, sync.snapshot(sync.files(self.root)))
 
     def test_file_directory_conflict_keeps_local_and_upstream_artifacts(self):

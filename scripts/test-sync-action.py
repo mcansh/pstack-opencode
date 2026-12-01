@@ -171,6 +171,10 @@ class SyncReviewPolicyTests(unittest.TestCase):
         self.assertIn('Keep the candidate free of installed dependencies', compact_prompt)
         self.assertIn('Keep the candidate free of installed dependencies', skill)
         self.assertIn('After apply, install reviewed tool dependencies', skill)
+        check = (repo / '.github/workflows/check.yml').read_text()
+        self.assertRegex(check, r'(?m)^  workflow_dispatch:\s*$')
+        self.assertIn('gh workflow run check.yml --ref automation/sync-upstream', workflow_text)
+        self.assertIn('actions: write', workflow_text)
 
 
 if __name__ == '__main__':

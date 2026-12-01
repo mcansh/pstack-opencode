@@ -95,6 +95,16 @@ class SyncTests(unittest.TestCase):
         sync.apply(self.root, self.stage, True)
         self.assertEqual(before, sync.snapshot(sync.files(self.root)))
 
+    def test_apply_restores_modes_stripped_from_the_stage(self):
+        self.put('assets/run.sh', '#!/bin/sh\nexit 0\n')
+        (self.source / 'pstack/assets/run.sh').chmod(0o755)
+        self.commit()
+        self.prepare()
+        staged = self.stage / 'tree/assets/run.sh'
+        staged.chmod(0o644)
+        sync.apply(self.root, self.stage, True)
+        self.assertEqual(0o755, (self.root / 'assets/run.sh').stat().st_mode & 0o777)
+
     def test_no_content_changes_preserve_candidate_and_working_files(self):
         before = sync.snapshot(sync.files(self.root))
         for case in ('same revision', 'unrelated commit', 'ignored files'):

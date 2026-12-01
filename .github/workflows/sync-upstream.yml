@@ -119,6 +119,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
+      actions: write
       contents: write
       pull-requests: write
     steps:
@@ -135,7 +136,7 @@ jobs:
       - uses: peter-evans/create-pull-request@22a9089034f40e5a961c8808d113e2c98fb63676 # v7
         with:
           branch: automation/sync-upstream
-          token: ${{ github.token }}
+          token: ${{ secrets.SYNC_GITHUB_TOKEN != '' && secrets.SYNC_GITHUB_TOKEN || github.token }}
           base: ${{ github.event.repository.default_branch }}
           draft: false
           signoff: true
@@ -148,3 +149,7 @@ jobs:
             The automation resolved conflicts, checked compatibility, and ran package and bundled tool checks. Review the generated instructions before merging.
 
             [Workflow run](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})
+      - name: Start plugin checks
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run check.yml --ref automation/sync-upstream

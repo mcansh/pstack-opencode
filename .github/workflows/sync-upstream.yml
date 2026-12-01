@@ -42,6 +42,11 @@ jobs:
           echo "provenance_sha=$(shasum -a 256 .pstack/upstream-sync/tree/docs/UPSTREAM.json | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
           mkdir -p "$RUNNER_TEMP/pstack-sync/scripts"
           cp scripts/sync-action.py scripts/sync-upstream.py "$RUNNER_TEMP/pstack-sync/scripts/"
+      - name: Record unchanged upstream
+        if: steps.prepare.outputs.has_changes != 'true'
+        run: |
+          echo "## No upstream changes" >> "$GITHUB_STEP_SUMMARY"
+          echo "No mapped upstream files changed. The published plugin stays as it is, and this run does not open or update a pull request." >> "$GITHUB_STEP_SUMMARY"
       - name: Adapt for OpenCode
         id: adapt
         if: steps.prepare.outputs.has_changes == 'true'
@@ -49,7 +54,7 @@ jobs:
         with:
           model: ${{ vars.UPSTREAM_SYNC_MODEL || 'openai/gpt-sol' }}
           timeout: 40m
-          push: disabled
+          push: restricted
           shell: restricted
           progress_comments: disabled
           prompt_file: .github/prompts/sync-upstream.md
@@ -98,6 +103,9 @@ jobs:
           path: .pstack/publication/upstream.patch
           include-hidden-files: true
           if-no-files-found: error
+      - name: Record candidate modes
+        if: failure()
+        run: python3 scripts/sync-upstream.py record-modes
       - name: Upload failure diagnostics
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -105,6 +113,7 @@ jobs:
           name: upstream-sync-diagnostics
           path: |
             .pstack/upstream-sync/plan.json
+            .pstack/upstream-sync/modes.json
             .pstack/upstream-sync/conflicts/
             .pstack/upstream-sync/tree/
             !.pstack/upstream-sync/tree/**/node_modules/**
@@ -112,6 +121,13 @@ jobs:
             .pstack/adaptation-summary.md
           include-hidden-files: true
           retention-days: 7
+      - name: Explain a failed sync
+        if: failure()
+        run: |
+          echo "## Sync did not publish" >> "$GITHUB_STEP_SUMMARY"
+          echo "The publish job did not run. The default branch stays at the last successful update." >> "$GITHUB_STEP_SUMMARY"
+          echo "If prepare failed with HTTP 429 or 500, rerun Sync upstream pstack after GitHub accepts the archive request. The working tree was not changed." >> "$GITHUB_STEP_SUMMARY"
+          echo "If apply reported unresolved conflicts or a failed plugin check, the candidate was rejected. A rerun of Sync upstream pstack prepares a new candidate and does not load the upstream-sync-diagnostics artifact. To keep edits to this candidate, download that artifact and extract it into .pstack/ in a source checkout. python3 scripts/sync-upstream.py apply --reviewed restores file modes from .pstack/upstream-sync/modes.json. Then run the local reviewed apply steps in the README. Do not publish that candidate." >> "$GITHUB_STEP_SUMMARY"
 
   publish:
     needs: adapt
@@ -119,6 +135,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
+      actions: write
       contents: write
       pull-requests: write
     steps:
@@ -135,7 +152,7 @@ jobs:
       - uses: peter-evans/create-pull-request@22a9089034f40e5a961c8808d113e2c98fb63676 # v7
         with:
           branch: automation/sync-upstream
-          token: ${{ github.token }}
+          token: ${{ secrets.SYNC_GITHUB_TOKEN != '' && secrets.SYNC_GITHUB_TOKEN || github.token }}
           base: ${{ github.event.repository.default_branch }}
           draft: false
           signoff: true
@@ -148,3 +165,19 @@ jobs:
             The automation resolved conflicts, checked compatibility, and ran package and bundled tool checks. Review the generated instructions before merging.
 
             [Workflow run](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})
+      - name: Start plugin checks
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HAS_SYNC_TOKEN: ${{ secrets.SYNC_GITHUB_TOKEN != '' }}
+        run: |
+          gh workflow run check.yml --ref automation/sync-upstream
+          {
+            echo "## Plugin checks"
+            if [ "$HAS_SYNC_TOKEN" = "true" ]; then
+              echo "The pull request was opened with SYNC_GITHUB_TOKEN, so the pull_request run of Check plugin can start without an extra approval."
+            else
+              echo "This job opened the pull request with the default GITHUB_TOKEN. That pull_request run of Check plugin stays approval-required until someone with write access approves it."
+              echo "This job also dispatched Check plugin, which runs the checks without that approval."
+              echo "To make the pull_request event start on its own, set SYNC_GITHUB_TOKEN to a GitHub App installation token with contents write and pull request write. A personal access token can open the pull request, but these commits stay signed only with a bot token."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

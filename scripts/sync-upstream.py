@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -42,23 +43,62 @@ def github_api(path):
     token = os.environ.get('GH_TOKEN') or os.environ.get('GITHUB_TOKEN')
     if not token:
         raise ValueError('Set GH_TOKEN or GITHUB_TOKEN to read upstream from GitHub')
-    request = urllib.request.Request(
-        'https://api.github.com/' + path.lstrip('/'),
-        headers={
-            'Accept': 'application/vnd.github+json',
-            'Authorization': 'Bearer ' + token,
-            'User-Agent': 'pstack-sync-upstream',
-            'X-GitHub-Api-Version': '2022-11-28',
-        },
-    )
     opener = urllib.request.build_opener(_StripAuthRedirect)
-    try:
-        with opener.open(request, timeout=60) as response:
-            return response.read()
-    except urllib.error.HTTPError as error:
-        raise ValueError(f'GitHub API {path} failed (HTTP {error.code})') from error
-    except urllib.error.URLError as error:
-        raise ValueError(f'GitHub API {path} failed ({error.reason})') from error
+    delay = 1
+    for attempt in range(4):
+        request = urllib.request.Request(
+            'https://api.github.com/' + path.lstrip('/'),
+            headers={
+                'Accept': 'application/vnd.github+json',
+                'Authorization': 'Bearer ' + token,
+                'User-Agent': 'pstack-sync-upstream',
+                'X-GitHub-Api-Version': '2022-11-28',
+            },
+        )
+        try:
+            with opener.open(request, timeout=60) as response:
+                return response.read()
+        except urllib.error.HTTPError as error:
+            if error.code not in {429, 500, 502, 503, 504} or attempt == 3:
+                detail = f'GitHub API {path} failed (HTTP {error.code})'
+                if attempt == 3:
+                    detail += (
+                        ' after 4 attempts. The upstream archive was not downloaded and the working tree is unchanged. '
+                        'Rerun Sync upstream pstack after GitHub accepts the request.'
+                    )
+                raise ValueError(detail) from error
+            time.sleep(retry_delay(error, delay))
+            delay = min(delay * 2, 30)
+        except urllib.error.URLError as error:
+            raise ValueError(f'GitHub API {path} failed ({error.reason})') from error
+
+
+def local_recovery():
+    return (
+        'A rerun of Sync upstream pstack prepares a new candidate and does not load this stage. '
+        'To keep edits, download the upstream-sync-diagnostics artifact and extract it into .pstack/ in a source checkout. '
+        'python3 scripts/sync-upstream.py apply --reviewed restores file modes from .pstack/upstream-sync/modes.json. '
+        'Fix the staged files, clear resolved entries from plan.json conflicts, then run '
+        'python3 scripts/check-plugin.py --root .pstack/upstream-sync/tree and '
+        'python3 scripts/sync-upstream.py apply --reviewed.'
+    )
+
+
+def conflict_message(conflicts):
+    paths = ', '.join(str(item.get('path', 'unknown')) for item in conflicts) or 'unknown'
+    return (
+        f'Unresolved upstream conflicts: {paths}. '
+        'The candidate was rejected and the working tree was not changed. '
+        'Do not publish this candidate. '
+        + local_recovery()
+    )
+
+
+def retry_delay(error, fallback):
+    value = error.headers.get('Retry-After') if error.headers is not None else None
+    if value is not None and str(value).isdigit():
+        return min(int(value), 30)
+    return fallback
 
 
 def safe_path(name):
@@ -172,6 +212,30 @@ def write_tree(root, tree):
         target.chmod(mode)
 
 
+def record_modes(stage):
+    tree_root = stage / 'tree'
+    if not tree_root.is_dir():
+        return
+    payload = {name: format(mode, 'o') for name, (_, mode) in files(tree_root).items()}
+    (stage / 'modes.json').write_text(json.dumps(payload, indent=2) + '\n')
+
+
+def restore_modes(stage):
+    path = stage / 'modes.json'
+    if not path.is_file():
+        return
+    recorded = json.loads(path.read_text())
+    for name, mode_text in recorded.items():
+        safe_path(name)
+        target = stage / 'tree' / name
+        if not target.is_file():
+            continue
+        mode = int(str(mode_text), 8)
+        if mode != stat.S_IMODE(mode):
+            raise ValueError(f'Invalid recorded mode: {name}')
+        target.chmod(mode)
+
+
 def merge(old, local, incoming):
     if local == old or local == incoming:
         return incoming, None
@@ -267,6 +331,7 @@ def prepare(root, stage, source, ref):
                        {child: entry for child, entry in tree.items()
                         if child == name or child.startswith(name + '/')})
     (stage / 'plan.json').write_text(json.dumps(plan, indent=2) + '\n')
+    record_modes(stage)
     print(f'Staged {len(changes)} upstream changes with {len(conflicts)} conflicts at {stage}')
     if changes:
         print('Review candidate, resolve conflicts, clear plan.json conflicts, then apply --reviewed.')
@@ -288,7 +353,8 @@ def apply(root, stage, reviewed):
     for name in plan['initial']:
         safe_path(name)
     if plan['conflicts']:
-        raise ValueError('Resolve conflicts and clear plan.json conflicts before applying')
+        raise ValueError(conflict_message(plan['conflicts']))
+    restore_modes(stage)
     current = files(root)
     if snapshot(current) != plan['initial']:
         raise ValueError('Local files changed since preparation; prepare a fresh stage')
@@ -303,7 +369,17 @@ def apply(root, stage, reviewed):
     for name, (data, _) in candidate.items():
         if re.search(rb'^(<<<<<<< |=======\s*$|>>>>>>> )', data, re.MULTILINE):
             raise ValueError(f'Unresolved conflict markers: {name}')
-    subprocess.run([sys.executable, str(root / 'scripts/check-plugin.py'), '--root', str(stage / 'tree')], check=True)
+    try:
+        subprocess.run(
+            [sys.executable, str(root / 'scripts/check-plugin.py'), '--root', str(stage / 'tree')],
+            check=True, capture_output=True, text=True)
+    except subprocess.CalledProcessError as error:
+        detail = (error.stderr or error.stdout or '').strip()
+        raise ValueError(
+            'Candidate failed plugin checks and was not applied. '
+            'The working tree was not changed. Do not publish this candidate. '
+            + local_recovery() + ' ' + detail
+        ) from error
     if snapshot(files(root)) != plan['initial']:
         raise ValueError('Local files changed during validation')
     changed = sorted(name for name in current.keys() | candidate.keys() if current.get(name) != candidate.get(name))
@@ -372,7 +448,7 @@ def apply(root, stage, reviewed):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', nargs='?', choices=('prepare', 'apply'), default='prepare')
+    parser.add_argument('action', nargs='?', choices=('prepare', 'apply', 'record-modes'), default='prepare')
     parser.add_argument('--ref', default='main')
     parser.add_argument('--source', type=Path, help='Local cursor/plugins git checkout for offline use')
     parser.add_argument('--stage', type=Path, default=Path('.pstack/upstream-sync'))
@@ -382,6 +458,8 @@ def main():
     try:
         if args.action == 'prepare':
             prepare(ROOT, stage, args.source, args.ref)
+        elif args.action == 'record-modes':
+            record_modes(stage)
         else:
             apply(ROOT, stage, args.reviewed)
     except (ValueError, OSError, subprocess.CalledProcessError, KeyError, tarfile.TarError) as error:

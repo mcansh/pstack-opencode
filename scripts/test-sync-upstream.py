@@ -95,6 +95,16 @@ class SyncTests(unittest.TestCase):
         sync.apply(self.root, self.stage, True)
         self.assertEqual(before, sync.snapshot(sync.files(self.root)))
 
+    def test_apply_restores_modes_stripped_from_the_stage(self):
+        self.put('assets/run.sh', '#!/bin/sh\nexit 0\n')
+        (self.source / 'pstack/assets/run.sh').chmod(0o755)
+        self.commit()
+        self.prepare()
+        staged = self.stage / 'tree/assets/run.sh'
+        staged.chmod(0o644)
+        sync.apply(self.root, self.stage, True)
+        self.assertEqual(0o755, (self.root / 'assets/run.sh').stat().st_mode & 0o777)
+
     def test_no_content_changes_preserve_candidate_and_working_files(self):
         before = sync.snapshot(sync.files(self.root))
         for case in ('same revision', 'unrelated commit', 'ignored files'):
@@ -126,8 +136,10 @@ class SyncTests(unittest.TestCase):
         self.assertIn('<<<<<<< opencode', (self.stage / 'tree' / path).read_text())
         with self.assertRaisesRegex(ValueError, '--reviewed'):
             sync.apply(self.root, self.stage, False)
-        with self.assertRaisesRegex(ValueError, 'Resolve conflicts'):
+        with self.assertRaisesRegex(ValueError, 'working tree was not changed') as caught:
             sync.apply(self.root, self.stage, True)
+        self.assertIn('apply --reviewed', str(caught.exception))
+        self.assertIn('does not load this stage', str(caught.exception))
         plan['conflicts'] = []
         (self.stage / 'plan.json').write_text(json.dumps(plan))
         with self.assertRaisesRegex(ValueError, 'conflict markers'):
@@ -173,8 +185,10 @@ class SyncTests(unittest.TestCase):
         self.prepare()
         before = sync.snapshot(sync.files(self.root))
         (self.stage / 'tree/invalid').write_text('invalid')
-        with self.assertRaises(subprocess.CalledProcessError):
+        with self.assertRaisesRegex(ValueError, 'was not applied') as caught:
             sync.apply(self.root, self.stage, True)
+        self.assertIn('apply --reviewed', str(caught.exception))
+        self.assertIn('does not load this stage', str(caught.exception))
         self.assertEqual(before, sync.snapshot(sync.files(self.root)))
 
     def test_file_directory_conflict_keeps_local_and_upstream_artifacts(self):
@@ -300,6 +314,48 @@ class SyncTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'Non-regular archive entry'):
             self.prepare()
         self.assertFalse(self.stage.exists())
+
+    def test_github_api_retries_transient_archive_errors(self):
+        for code in (429, 500):
+            with self.subTest(code=code):
+                calls = self.github_responses(code, b'archive')
+                with patch.dict(os.environ, {'GH_TOKEN': 'token', 'GITHUB_TOKEN': ''}):
+                    with patch.object(sync.urllib.request, 'build_opener', return_value=calls['opener']):
+                        self.assertEqual(b'archive', sync.github_api('repos/cursor/plugins/tarball/abc'))
+                self.assertEqual(2, len(calls['urls']))
+
+    def test_github_api_stops_after_repeated_rate_limits(self):
+        calls = self.github_responses(429, None)
+        with patch.dict(os.environ, {'GH_TOKEN': 'token', 'GITHUB_TOKEN': ''}):
+            with patch.object(sync.urllib.request, 'build_opener', return_value=calls['opener']):
+                with self.assertRaisesRegex(ValueError, r'HTTP 429') as caught:
+                    sync.github_api('repos/cursor/plugins/tarball/abc')
+                self.assertIn('working tree is unchanged', str(caught.exception))
+        self.assertEqual(4, len(calls['urls']))
+
+    def github_responses(self, code, body):
+        import email.message
+
+        urls = []
+        headers = email.message.Message()
+        headers['Retry-After'] = '0'
+
+        class Response(io.BytesIO):
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        class Opener:
+            def open(self, request, timeout=None):
+                urls.append(request.full_url)
+                if body is None or len(urls) == 1:
+                    raise sync.urllib.error.HTTPError(
+                        request.full_url, code, 'status', headers, io.BytesIO(b'no'))
+                return Response(body)
+
+        return {'opener': Opener(), 'urls': urls}
 
 
 if __name__ == '__main__':

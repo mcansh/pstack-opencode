@@ -30,7 +30,7 @@ def verify(root, stage, original, applied=False):
         if key not in ('conflicts', 'status') and plan.get(key) != baseline.get(key):
             raise ValueError(f'Prepared plan field changed: {key}')
     if plan['conflicts']:
-        raise ValueError('Unresolved upstream conflicts')
+        raise ValueError(sync.conflict_message(plan['conflicts']))
     if not applied:
         sync.reject_installed_dependencies(stage / 'tree')
     tree = sync.files(root if applied else stage / 'tree')

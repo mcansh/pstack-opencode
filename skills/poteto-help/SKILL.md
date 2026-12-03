@@ -13,13 +13,14 @@ For a help request, read [README](../../README.md) and answer without starting t
 
 - Setup and role models: [setup-pstack](../setup-pstack/SKILL.md).
 - Rewrite a prompt before sending it: [sharpen](../sharpen/SKILL.md). Returns a deeper prompt with expert methods, raw sources, and an outside check. The rewrite asks for experiments to settle empirical choices while leaving product and preference decisions to the user; it does not execute the task.
+- Find expert terms for what the user is building: [reframe](../reframe/SKILL.md). Checks cited sources, borrows useful terms from neighboring fields, and rewrites the user's description without implementing it.
 - Understand code or rationale: [how](../how/SKILL.md), [why](../why/SKILL.md). How uses one read-only delegate when available. Why starts with commits and PR discussions and widens the search when that trail is thin.
 - Design alternatives: [architect](../architect/SKILL.md), [arena](../arena/SKILL.md). Architect sketches two shapes, using Arena for large or contested designs.
 - Review and impact: [interrogate](../interrogate/SKILL.md), [blast-radius](../blast-radius/SKILL.md). Interrogate keeps findings proven by rerunning safe repros, lists dropped findings, and applies no fixes.
 - Parallel work: [swarm](../swarm/SKILL.md). Requires available agent tools and respects their capacity.
 - App proof: [create-verification-skill](../create-verification-skill/SKILL.md), [maintain-verification-skill](../maintain-verification-skill/SKILL.md).
 - Formal proof: [create-formal-verification-skill](../create-formal-verification-skill/SKILL.md), [maintain-formal-verification-skill](../maintain-formal-verification-skill/SKILL.md). Use for races or invariants tests rarely reach; maintain checks when covered code changes.
-- Behavior charts: [statechart](../statechart/SKILL.md). Draw model-checked user flows with the shortest path to each state that breaks a rule.
+- Behavior and proof charts: [statechart](../statechart/SKILL.md). Draw a TLA+ model or a Lean 4 proof as Mermaid charts, with paths to rule breaks or unproven gaps.
 - Chat updates and decisions: [ketchup](../ketchup/SKILL.md). Lists every pending user decision with evidence and risk.
 - Video catch-up: [ketchup-video](../ketchup-video/SKILL.md). Produces subtitled slides when video rendering and frame inspection are available; pending decisions remain in text.
 - Prior work: [recall](../recall/SKILL.md). Uses only exposed in-scope history.

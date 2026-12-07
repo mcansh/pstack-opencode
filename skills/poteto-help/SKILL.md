@@ -25,6 +25,7 @@ For a help request, read [README](../../README.md) and answer without starting t
 - Video catch-up: [ketchup-video](../ketchup-video/SKILL.md). Produces subtitled slides when video rendering and frame inspection are available; pending decisions remain in text.
 - Prior work: [recall](../recall/SKILL.md). Uses only exposed in-scope history.
 - Personal style and lessons: [automate-me](../automate-me/SKILL.md), [reflect](../reflect/SKILL.md). Reflect mines the active transcript directly and proposes edits for approval.
+- Agent-facing instructions: [correct](../correct/SKILL.md) starts from recurring agent mistakes and encodes fixes. [`/pstack:no-prose`](../no-prose/SKILL.md) starts from existing docs, rules, and skills, moves enforceable claims into checks, and uses blinded ablation to test what remains before pruning.
 
 Playbooks belong to poteto-mode, not separate slash commands. Read its index to select the matching workflow. Use `/pstack:poteto-mode` plus a concrete goal and a pass/fail check, or ask the agent to load `pstack-poteto-mode` with its skill tool. Autopilot-stack builds verified PRs without merging; it stacks only changes that depend on another PR. The former Orchestrate playbook is retired; project-scale work routes to figure-it-out within the runtime's lifetime limits. Babysit never rebases, retargets, or force-pushes; it reports the branch needing a rebase and stops. Plans wait for explicit execution authority.
 
